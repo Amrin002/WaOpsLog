@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>OpsLog GOWA Bridge — PLN OFF Monitor</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Login Overlay (tampil jika auth aktif dan belum login) -->
+  <section id="login-screen" class="login-screen hidden" aria-label="Login Dashboard">
+    <div class="login-card">
+      <div class="brand-badge">OPSLOG // GOWA BRIDGE</div>
+      <h1>Akses Monitoring</h1>
+      <p class="muted">Masukkan PIN dashboard atau kredensial dari konfigurasi <code>.env</code> HomeDroid.</p>
+      <form id="login-form" class="stack-md">
+        <div class="field">
+          <label for="login-pin">PIN / Password</label>
+          <input
+            id="login-pin"
+            type="password"
+            inputmode="numeric"
+            autocomplete="current-password"
+            placeholder="Masukkan PIN..."
+            required
+          />
+        </div>
+        <div id="login-user-wrap" class="field hidden">
+          <label for="login-user">Username (opsional untuk Basic Auth)</label>
+          <input id="login-user" type="text" autocomplete="username" placeholder="admin" />
+        </div>
+        <p id="login-error" class="error-text hidden" role="alert"></p>
+        <button type="submit" class="btn btn-amber btn-full">Masuk Dashboard</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main Dashboard -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-mark" aria-hidden="true">⚡</div>
+        <div>
+          <div class="topbar-title">OpsLog GOWA Bridge</div>
+          <div class="topbar-sub">Monitor Alarm Input Voltage Down (PLN OFF) · HomeDroid</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="live-pill" class="pill pill-emerald">
+          <span class="dot"></span> LIVE
+        </span>
+        <button id="btn-refresh" type="button" class="btn btn-ghost btn-sm">Refresh</button>
+        <button id="btn-logout" type="button" class="btn btn-ghost btn-sm hidden">Keluar</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- KPI Summary -->
+      <section class="kpi-grid" aria-label="Ringkasan Status">
+        <article class="card kpi-card kpi-amber">
+          <div class="kpi-label">Alarm Aktif (PLN OFF)</div>
+          <div id="stat-active" class="kpi-value">0</div>
+          <div class="kpi-hint">Dedup aktif hingga ditandai Clear</div>
+        </article>
+        <article class="card kpi-card kpi-emerald">
+          <div class="kpi-label">Alarm Clear (PLN ON)</div>
+          <div id="stat-cleared" class="kpi-value">0</div>
+          <div class="kpi-hint">Riwayat terselesaikan</div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">POP Terdaftar</div>
+          <div id="stat-pops" class="kpi-value">0</div>
+          <div id="stat-pop-mode" class="kpi-hint">Mode: Semua POP</div>
+        </article>
+        <article class="card kpi-card">
+          <div class="kpi-label">Push Notification (ntfy)</div>
+          <div id="stat-ntfy" class="kpi-value kpi-value-sm">—</div>
+          <div id="stat-dedup" class="kpi-hint">Dedup window: 120 menit</div>
+        </article>
+      </section>
+
+      <!-- Tabs Navigation -->
+      <nav class="tabs" role="tablist" aria-label="Menu Dashboard">
+        <button class="tab active" role="tab" aria-selected="true" data-tab="alarms">
+          Live Alarms
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="simulator">
+          Simulator Webhook
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="pops">
+          Mapping POP
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="settings">
+          Pengaturan &amp; Log
+        </button>
+      </nav>
+
+      <!-- Toast Banner -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- TAB 1: LIVE ALARMS -->
+      <section id="panel-alarms" class="tab-panel" role="tabpanel">
+        <div class="panel-header">
+          <div class="filter-group" role="group" aria-label="Filter status alarm">
+            <button type="button" class="chip active" data-alarm-filter="ALL">Semua</button>
+            <button type="button" class="chip" data-alarm-filter="ACTIVE">PLN OFF (Aktif)</button>
+            <button type="button" class="chip" data-alarm-filter="CLEARED">PLN ON (Clear)</button>
+          </div>
+          <button id="btn-clear-all" type="button" class="btn btn-emerald btn-sm">
+            Tandai Semua Clear / Reset Dedup
+          </button>
+        </div>
+
+        <div id="alarms-list" class="alarms-grid"></div>
+      </section>
+
+      <!-- TAB 2: SIMULATOR WEBHOOK -->
+      <section id="panel-simulator" class="tab-panel hidden" role="tabpanel">
+        <div class="two-col">
+          <div class="card">
+            <h2 class="card-title">Tes Sekali Klik (3 Pola Asli NSD/NCC/Bot)</h2>
+            <p class="muted">
+              Simulasikan payload webhook GOWA untuk menguji parser, ekstraksi POP, kalkulasi <code>downTs</code>, anti-duplikat, dan pembuatan Deep Link <code>opslog://alert</code>.
+            </p>
+            <div class="stack-sm mt-md">
+              <button type="button" class="sim-preset" data-preset="pattern1">
+                <span class="badge badge-amber">Pola 1</span>
+                <strong>Remind POP KLABRG (22 menit)</strong>
+                <span class="sim-preview">Remind POP KLABRG Alarm Input Voltage Down sudah 22 menit</span>
+              </button>
+              <button type="button" class="sim-preset" data-preset="pattern2">
+                <span class="badge badge-amber">Pola 2</span>
+                <strong>Remind Inline ABNPSO (1 jam 13 menit)</strong>
+                <span class="sim-preview">Rekan Mapua, remind alarm input voltage down ABNPSO saat ini sudah 1 jam 13 menit</span>
+              </button>
+              <button type="button" class="sim-preset" data-preset="pattern3">
+                <span class="badge badge-amber">Pola 3</span>
+                <strong>Format Bot TIKET BARU (WIB)</strong>
+                <span class="sim-preview">🚨 TIKET BARU · TIC-13497-2026 · POP ABNPSO ALARM INPUT VOLTAGE DOWN · Dibuat: 18 Dec 2026 01:30 WIB</span>
+              </button>
+              <button type="button" class="sim-preset" data-preset="ignoreClosed">
+                <span class="badge badge-muted">Uji Ignore</span>
+                <strong>Pesan TIKET CLOSED (Harus Diabaikan)</strong>
+                <span class="sim-preview">✅ TIKET CLOSED · POP KLABRG ALARM INPUT VOLTAGE DOWN · alarm clear</span>
+              </button>
+            </div>
+            <label class="checkbox-row mt-md">
+              <input id="sim-send-ntfy" type="checkbox" />
+              <span>Kirim juga push notification sungguhan ke <code>ntfy</code> saat simulasi</span>
+            </label>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">Simulator Custom Payload</h2>
+            <form id="sim-custom-form" class="stack-md mt-sm">
+              <div class="field">
+                <label for="sim-sender">Nama Pengirim (pushname / from_name)</label>
+                <input id="sim-sender" type="text" value="NSD Surveillance" required />
+              </div>
+              <div class="field">
+                <label for="sim-message">Isi Pesan / Caption Screenshot NMS</label>
+                <textarea id="sim-message" rows="5" required>Remind POP TMKBPY Alarm Input Voltage Down sudah 35 menit</textarea>
+              </div>
+              <button type="submit" class="btn btn-amber">Kirim Simulasi Webhook</button>
+            </form>
+
+            <div class="mt-md">
+              <div class="label-sm">Hasil Respon Bridge</div>
+              <pre id="sim-output" class="code-box">Belum ada simulasi dijalankan.</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: MAPPING POP -->
+      <section id="panel-pops" class="tab-panel hidden" role="tabpanel">
+        <div class="two-col">
+          <div class="card">
+            <h2 class="card-title">Tambah / Edit Mapping POP</h2>
+            <form id="pop-form" class="stack-md mt-sm">
+              <div class="field">
+                <label for="pop-site">Kode POP (Site)</label>
+                <input id="pop-site" type="text" placeholder="Contoh: KLABRG" required maxlength="16" />
+              </div>
+              <div class="field">
+                <label for="pop-area">Area</label>
+                <input id="pop-area" type="text" placeholder="Contoh: MPA" required />
+              </div>
+              <div class="field">
+                <label for="pop-kota">Kota / Kabupaten</label>
+                <input id="pop-kota" type="text" placeholder="Contoh: Kolaka" required />
+              </div>
+              <div class="row-gap">
+                <button type="submit" class="btn btn-amber">Simpan POP</button>
+                <button id="pop-reset-btn" type="button" class="btn btn-ghost">Reset Form</button>
+              </div>
+            </form>
+
+            <hr class="divider" />
+            <div class="stack-sm">
+              <div class="label-sm">Mode Filter POP</div>
+              <label class="checkbox-row">
+                <input id="toggle-only-registered" type="checkbox" />
+                <span><strong>Hanya POP Terdaftar</strong> (abaikan alarm untuk kode POP yang belum ada di tabel)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 id="pop-table-caption" class="card-title">Daftar Mapping POP</h2>
+            <div tabindex="0" role="region" aria-labelledby="pop-table-caption" class="table-wrapper mt-sm">
+              <table class="data-table pop-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Kode POP</th>
+                    <th scope="col">Area</th>
+                    <th scope="col">Kota</th>
+                    <th scope="col">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="pop-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: PENGATURAN & LOG -->
+      <section id="panel-settings" class="tab-panel hidden" role="tabpanel">
+        <div class="two-col">
+          <div class="card">
+            <h2 class="card-title">Konfigurasi Filter &amp; Push ntfy</h2>
+            <form id="settings-form" class="stack-md mt-sm">
+              <div class="field">
+                <label for="set-keywords">Kata Kunci Pengirim (pisah dengan koma)</label>
+                <input id="set-keywords" type="text" placeholder="NSD, NCC, SURVEILLANCE" required />
+                <span class="field-hint">Pesan otomatis <code>TIKET BARU</code> tetap diproses meski nama pengirim berbeda.</span>
+              </div>
+              <div class="field">
+                <label for="set-dedup">Jendela Anti-Duplikat (menit)</label>
+                <input id="set-dedup" type="number" min="1" max="1440" value="120" required />
+                <span class="field-hint">Default 120 menit (2 jam). Mencegah spam notifikasi saat ada pesan Remind lanjutan.</span>
+              </div>
+              <div class="field">
+                <label for="set-ntfy-url">URL Topic ntfy</label>
+                <input id="set-ntfy-url" type="url" placeholder="https://ntfy.sh/opslog-pln-rahasia" />
+                <span class="field-hint">Kosongkan jika hanya ingin memantau via web dashboard.</span>
+              </div>
+              <div class="field">
+                <label for="set-ntfy-token">Token ntfy (Opsional)</label>
+                <input id="set-ntfy-token" type="password" placeholder="tk_..." autocomplete="off" />
+              </div>
+              <div class="row-gap">
+                <button type="submit" class="btn btn-amber">Simpan Pengaturan</button>
+                <button id="btn-test-ntfy" type="button" class="btn btn-emerald">Tes Kirim ntfy</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 id="log-table-caption" class="card-title">Log Aktivitas Webhook Terbaru</h2>
+            <div tabindex="0" role="region" aria-labelledby="log-table-caption" class="table-wrapper mt-sm">
+              <table class="data-table log-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Waktu</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">POP / Pengirim</th>
+                    <th scope="col">Detail</th>
+                  </tr>
+                </thead>
+                <tbody id="log-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

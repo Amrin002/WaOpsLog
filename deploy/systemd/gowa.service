@@ -1,0 +1,25 @@
+[Unit]
+Description=GOWA (Go WhatsApp Web Multi-Device) for OpsLog Bridge
+After=network-online.target opslog-bridge.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homedroid
+WorkingDirectory=/opt/opslog-gowa/gowa
+EnvironmentFile=/opt/opslog-gowa/.env
+Environment=APP_PORT=3000
+Environment=WHATSAPP_AUTO_MARK_READ=false
+Environment=WHATSAPP_AUTO_REPLY=
+Environment=WHATSAPP_WEBHOOK=http://127.0.0.1:3080/webhook/gowa
+ExecStart=/opt/opslog-gowa/gowa/whatsapp rest \
+  --port=3000 \
+  --basic-auth=${GOWA_BASIC_AUTH} \
+  --auto-mark-read=false \
+  --webhook=http://127.0.0.1:3080/webhook/gowa \
+  --webhook-secret=${WHATSAPP_WEBHOOK_SECRET}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

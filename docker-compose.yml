@@ -1,0 +1,110 @@
+services:
+  # ----------------------------------------------------------------------------
+  # 1. GOWA (Go WhatsApp Web Multi-Device)
+  # Repo resmi: https://github.com/aldinokemal/go-whatsapp-web-multidevice
+  # ----------------------------------------------------------------------------
+  gowa:
+    image: aldinokemal2104/go-whatsapp-web-multidevice:latest
+    container_name: opslog-gowa
+    restart: unless-stopped
+    ports:
+      # Bind hanya ke LAN/lokal; JANGAN ekspos port 3000 ke publik tanpa proteksi
+      - "${GOWA_PORT:-3000}:3000"
+    environment:
+      - APP_PORT=3000
+      - APP_DEBUG=false
+      - APP_OS=OpsLog-HomeDroid
+      - APP_BASIC_AUTH=${GOWA_BASIC_AUTH:-admin:ganti-password-gowa}
+      # KRITIS: Jangan otomatis mark-as-read agar notifikasi WA di HP pribadi tetap normal
+      - WHATSAPP_AUTO_MARK_READ=false
+      - WHATSAPP_AUTO_REPLY=
+      - WHATSAPP_WEBHOOK=http://opslog-bridge:3080/webhook/gowa
+      - WHATSAPP_WEBHOOK_SECRET=${WHATSAPP_WEBHOOK_SECRET}
+    volumes:
+      # Volume persisten agar sesi login QR tidak hilang saat container restart
+      - gowa_storages:/app/storages
+      - gowa_statics:/app/statics
+    depends_on:
+      opslog-bridge:
+        condition: service_healthy
+    networks:
+      - opslog-net
+
+  # ----------------------------------------------------------------------------
+  # 2. OpsLog Bridge Web Server & Dashboard (Port 3080)
+  # ----------------------------------------------------------------------------
+  opslog-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: opslog-bridge
+    restart: unless-stopped
+    ports:
+      - "${BRIDGE_PORT:-3080}:3080"
+    environment:
+      - BRIDGE_PORT=3080
+      - BRIDGE_HOST=0.0.0.0
+      - DATA_DIR=/app/data
+      - TZ=${TZ:-Asia/Jakarta}
+      - WHATSAPP_WEBHOOK_SECRET=${WHATSAPP_WEBHOOK_SECRET}
+      - DASHBOARD_PIN=${DASHBOARD_PIN:-123456}
+      - DASHBOARD_USER=${DASHBOARD_USER:-}
+      - DASHBOARD_PASS=${DASHBOARD_PASS:-}
+      - SESSION_SECRET=${SESSION_SECRET:-opslog-session-secret-change-me}
+      - SENDER_KEYWORDS=${SENDER_KEYWORDS:-NSD,NCC,SURVEILLANCE}
+      - DEDUP_WINDOW_MINUTES=${DEDUP_WINDOW_MINUTES:-120}
+      - ONLY_REGISTERED_POPS=${ONLY_REGISTERED_POPS:-false}
+      - NTFY_TOPIC_URL=${NTFY_TOPIC_URL:-}
+      - NTFY_TOKEN=${NTFY_TOKEN:-}
+    volumes:
+      - bridge_data:/app/data
+    networks:
+      - opslog-net
+
+  # ----------------------------------------------------------------------------
+  # 3. Self-Hosted ntfy (Opsional — aktifkan dengan: docker compose --profile ntfy up -d)
+  # ----------------------------------------------------------------------------
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    container_name: opslog-ntfy
+    restart: unless-stopped
+    profiles:
+      - ntfy
+    command:
+      - serve
+    ports:
+      - "${NTFY_PORT:-8090}:80"
+    environment:
+      - TZ=${TZ:-Asia/Jakarta}
+    volumes:
+      - ntfy_cache:/var/cache/ntfy
+      - ntfy_etc:/etc/ntfy
+    networks:
+      - opslog-net
+
+  # ----------------------------------------------------------------------------
+  # 4. Cloudflare Tunnel (Opsional — aktifkan dengan: docker compose --profile tunnel up -d)
+  # Mengekspos dashboard OpsLog Bridge (http://opslog-bridge:3080) via HTTPS tanpa port forwarding
+  # ----------------------------------------------------------------------------
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: opslog-cloudflared
+    restart: unless-stopped
+    profiles:
+      - tunnel
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - opslog-bridge
+    networks:
+      - opslog-net
+
+volumes:
+  gowa_storages:
+  gowa_statics:
+  bridge_data:
+  ntfy_cache:
+  ntfy_etc:
+
+networks:
+  opslog-net:
+    driver: bridge

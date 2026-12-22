@@ -1,0 +1,18 @@
+[Unit]
+Description=OpsLog GOWA Webhook Bridge Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homedroid
+WorkingDirectory=/opt/opslog-gowa
+EnvironmentFile=/opt/opslog-gowa/.env
+Environment=BRIDGE_PORT=3080
+Environment=DATA_DIR=/opt/opslog-gowa/data
+ExecStart=/usr/bin/node /opt/opslog-gowa/src/server.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
